@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Golf Bet Engine — Side Games Made Simple</title>
+<meta name="description" content="Track skins, Nassau, wolf, and more. Free side games calculator for your golf group.">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700;800;900&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #060A04;
+    --surface: #0C1208;
+    --card: #111A0E;
+    --gold: #D4A020;
+    --gold-light: #E8C44A;
+    --green: #1A3A1A;
+    --green-light: #2A5A2A;
+    --mint: #4AEDC4;
+    --text: #F2F0E8;
+    --text-dim: rgba(242,240,232,0.6);
+    --text-muted: rgba(242,240,232,0.35);
+    --border: rgba(212,160,32,0.1);
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Grain overlay */
+  body::after {
+    content: '';
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 9999; opacity: 0.5;
+  }
+
+  /* Hero */
+  .hero {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 60px 24px;
+    position: relative;
+    overflow: hidden;
+  }
+  .hero::before {
+    content: '';
+    position: absolute; top: -30%; left: 50%; transform: translateX(-50%);
+    width: 800px; height: 800px;
+    background: radial-gradient(ellipse, rgba(212,160,32,0.06) 0%, transparent 60%);
+    pointer-events: none;
+  }
+  .hero::after {
+    content: '';
+    position: absolute; bottom: -20%; left: 30%;
+    width: 600px; height: 600px;
+    background: radial-gradient(ellipse, rgba(74,237,196,0.03) 0%, transparent 60%);
+    pointer-events: none;
+  }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 16px 6px 8px;
+    background: rgba(212,160,32,0.08);
+    border: 1px solid rgba(212,160,32,0.15);
+    border-radius: 100px;
+    font-size: 12px; font-weight: 600;
+    color: var(--gold);
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin-bottom: 28px;
+    animation: fadeDown 0.8s ease both;
+  }
+  .badge .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--mint);
+    animation: pulse 2s ease infinite;
+  }
+
+  .hero h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(42px, 8vw, 72px);
+    font-weight: 900;
+    text-align: center;
+    line-height: 1.05;
+    letter-spacing: -2px;
+    margin-bottom: 20px;
+    animation: fadeDown 0.8s ease 0.1s both;
+  }
+  .hero h1 .gold {
+    background: linear-gradient(135deg, var(--gold-light), var(--gold));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero .sub {
+    font-size: clamp(16px, 2.5vw, 20px);
+    color: var(--text-dim);
+    text-align: center;
+    max-width: 480px;
+    line-height: 1.6;
+    margin-bottom: 40px;
+    animation: fadeDown 0.8s ease 0.2s both;
+  }
+
+  .cta-row {
+    display: flex; gap: 12px; flex-wrap: wrap; justify-content: center;
+    animation: fadeDown 0.8s ease 0.3s both;
+  }
+  .cta-primary {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 14px 28px;
+    background: linear-gradient(135deg, var(--gold), #B8860B);
+    color: var(--bg);
+    font-size: 15px; font-weight: 700;
+    border: none; border-radius: 12px;
+    cursor: pointer;
+    text-decoration: none;
+    transition: transform 0.2s, box-shadow 0.2s;
+    box-shadow: 0 4px 24px rgba(212,160,32,0.25);
+  }
+  .cta-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 32px rgba(212,160,32,0.35); }
+  .cta-secondary {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 14px 28px;
+    background: transparent;
+    color: var(--text);
+    font-size: 15px; font-weight: 600;
+    border: 1px solid rgba(242,240,232,0.15);
+    border-radius: 12px;
+    cursor: pointer;
+    text-decoration: none;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .cta-secondary:hover { border-color: var(--gold); background: rgba(212,160,32,0.05); }
+
+  /* Phone mockup */
+  .mockup-wrap {
+    margin-top: 60px;
+    animation: fadeUp 1s ease 0.5s both;
+    position: relative;
+  }
+  .mockup {
+    width: 280px;
+    height: 560px;
+    background: var(--surface);
+    border-radius: 36px;
+    border: 2px solid rgba(242,240,232,0.08);
+    box-shadow: 0 40px 80px rgba(0,0,0,0.5), 0 0 0 1px rgba(212,160,32,0.05), inset 0 1px 0 rgba(255,255,255,0.03);
+    overflow: hidden;
+    position: relative;
+  }
+  .mockup .notch {
+    width: 120px; height: 28px;
+    background: var(--bg);
+    border-radius: 0 0 16px 16px;
+    margin: 0 auto;
+    position: relative;
+    z-index: 2;
+  }
+  .mockup-screen {
+    padding: 8px 14px;
+  }
+  .mock-header {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 0 8px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 10px;
+  }
+  .mock-logo {
+    width: 28px; height: 28px; border-radius: 7px;
+    background: linear-gradient(135deg, var(--gold), #B8860B);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px;
+  }
+  .mock-title { font-family: 'Playfair Display', serif; font-size: 13px; color: var(--gold); font-weight: 700; }
+  .mock-sub { font-size: 7px; color: var(--text-muted); letter-spacing: 2px; text-transform: uppercase; }
+  .mock-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+  }
+  .mock-card-title { font-family: 'Playfair Display',serif; font-size: 11px; font-weight: 600; margin-bottom: 6px; }
+  .mock-player {
+    display: flex; align-items: center; gap: 6px;
+    padding: 4px 0;
+  }
+  .mock-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .mock-name { font-size: 9px; color: var(--text-dim); flex: 1; }
+  .mock-score { font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 600; }
+  .mock-btn-row { display: flex; gap: 3px; margin-top: 6px; }
+  .mock-btn {
+    flex: 1; padding: 5px 0;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8px; font-weight: 600;
+    color: var(--text-muted);
+    text-align: center;
+  }
+  .mock-btn.active {
+    background: rgba(74,237,196,0.12);
+    border-color: rgba(74,237,196,0.3);
+    color: var(--mint);
+  }
+  .mock-money {
+    display: flex; gap: 4px; margin-bottom: 10px;
+    padding: 6px 8px;
+    background: rgba(212,160,32,0.06);
+    border: 1px solid rgba(212,160,32,0.1);
+    border-radius: 6px;
+  }
+  .mock-money-item { flex: 1; text-align: center; }
+  .mock-money-name { font-size: 6px; font-weight: 600; }
+  .mock-money-val { font-family: 'JetBrains Mono',monospace; font-size: 9px; font-weight: 700; }
+
+  /* Features section */
+  .features {
+    padding: 100px 24px;
+    max-width: 900px;
+    margin: 0 auto;
+  }
+  .features h2 {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(28px, 5vw, 40px);
+    font-weight: 800;
+    text-align: center;
+    margin-bottom: 12px;
+    letter-spacing: -1px;
+  }
+  .features .sub {
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 16px;
+    margin-bottom: 60px;
+  }
+  .feature-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 16px;
+  }
+  .feature-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 24px;
+    transition: border-color 0.3s, transform 0.3s;
+  }
+  .feature-card:hover { border-color: rgba(212,160,32,0.25); transform: translateY(-2px); }
+  .feature-icon {
+    width: 44px; height: 44px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px;
+    margin-bottom: 16px;
+  }
+  .feature-card h3 { font-size: 16px; font-weight: 700; margin-bottom: 6px; }
+  .feature-card p { font-size: 13px; color: var(--text-dim); line-height: 1.5; }
+
+  /* Games strip */
+  .games {
+    padding: 60px 24px 80px;
+    text-align: center;
+  }
+  .games h2 {
+    font-family: 'Playfair Display',serif;
+    font-size: clamp(28px,5vw,40px);
+    font-weight: 800; letter-spacing: -1px;
+    margin-bottom: 12px;
+  }
+  .games .sub { color: var(--text-dim); font-size: 16px; margin-bottom: 40px; }
+  .game-pills {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;
+    max-width: 600px; margin: 0 auto;
+  }
+  .game-pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 12px 20px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    font-size: 14px; font-weight: 600;
+    transition: border-color 0.3s, background 0.3s;
+    cursor: default;
+  }
+  .game-pill:hover { border-color: rgba(212,160,32,0.3); background: rgba(212,160,32,0.04); }
+  .game-pill .emoji { font-size: 18px; }
+
+  /* Install section */
+  .install {
+    padding: 80px 24px;
+    max-width: 700px;
+    margin: 0 auto;
+  }
+  .install h2 {
+    font-family: 'Playfair Display',serif;
+    font-size: clamp(28px,5vw,40px);
+    font-weight: 800; letter-spacing: -1px;
+    text-align: center;
+    margin-bottom: 12px;
+  }
+  .install .sub { text-align: center; color: var(--text-dim); font-size: 16px; margin-bottom: 48px; }
+  .install-steps {
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  .install-step {
+    display: flex; align-items: flex-start; gap: 16px;
+    padding: 24px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+  }
+  .step-num {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--gold), #B8860B);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Playfair Display',serif; font-size: 16px; font-weight: 800;
+    color: var(--bg); flex-shrink: 0;
+  }
+  .step-text h3 { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+  .step-text p { font-size: 13px; color: var(--text-dim); line-height: 1.5; }
+
+  /* Email capture */
+  .email-section {
+    padding: 80px 24px;
+    text-align: center;
+  }
+  .email-box {
+    max-width: 500px; margin: 0 auto;
+    background: var(--card);
+    border: 1px solid rgba(212,160,32,0.15);
+    border-radius: 20px;
+    padding: 40px 32px;
+    position: relative;
+    overflow: hidden;
+  }
+  .email-box::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 3px;
+    background: linear-gradient(90deg, var(--gold), var(--mint), var(--gold));
+  }
+  .email-box h2 {
+    font-family: 'Playfair Display',serif;
+    font-size: 24px; font-weight: 800;
+    margin-bottom: 8px;
+  }
+  .email-box p { color: var(--text-dim); font-size: 14px; margin-bottom: 24px; }
+  .email-form {
+    display: flex; gap: 8px;
+  }
+  .email-form input {
+    flex: 1;
+    padding: 12px 16px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 10px;
+    color: var(--text);
+    font-size: 14px;
+    font-family: 'DM Sans',sans-serif;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .email-form input:focus { border-color: var(--gold); }
+  .email-form input::placeholder { color: var(--text-muted); }
+  .email-form button {
+    padding: 12px 24px;
+    background: linear-gradient(135deg, var(--gold), #B8860B);
+    color: var(--bg);
+    font-size: 14px; font-weight: 700;
+    border: none; border-radius: 10px;
+    cursor: pointer;
+    font-family: 'DM Sans',sans-serif;
+    transition: transform 0.2s;
+    white-space: nowrap;
+  }
+  .email-form button:hover { transform: translateY(-1px); }
+
+  /* Footer */
+  footer {
+    padding: 40px 24px;
+    text-align: center;
+    border-top: 1px solid var(--border);
+  }
+  footer p { font-size: 12px; color: var(--text-muted); }
+
+  /* Tip Jar */
+  .tip-section {
+    padding: 40px 24px 80px;
+    display: flex; justify-content: center;
+  }
+  .tip-box {
+    max-width: 440px; width: 100%;
+    background: var(--card);
+    border: 1px solid rgba(212,160,32,0.15);
+    border-radius: 24px;
+    padding: 40px 32px;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+  }
+  .tip-glow {
+    position: absolute; top: -60px; left: 50%; transform: translateX(-50%);
+    width: 300px; height: 200px;
+    background: radial-gradient(ellipse, rgba(212,160,32,0.08) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .tip-icon {
+    font-size: 48px;
+    margin-bottom: 16px;
+    position: relative;
+  }
+  .tip-box h2 {
+    font-family: 'Playfair Display',serif;
+    font-size: 24px; font-weight: 800;
+    margin-bottom: 8px;
+    position: relative;
+  }
+  .tip-box > p {
+    color: var(--text-dim); font-size: 14px;
+    line-height: 1.6;
+    margin-bottom: 28px;
+    position: relative;
+  }
+  .tip-amounts {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+    position: relative;
+  }
+  .tip-btn {
+    display: flex; flex-direction: column;
+    align-items: center; gap: 4px;
+    padding: 16px 8px;
+    background: rgba(255,255,255,0.02);
+    border: 1.5px solid rgba(255,255,255,0.08);
+    border-radius: 14px;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-family: 'DM Sans',sans-serif;
+  }
+  .tip-btn:hover { border-color: rgba(212,160,32,0.3); background: rgba(212,160,32,0.04); }
+  .tip-btn.selected {
+    border-color: var(--gold);
+    background: rgba(212,160,32,0.08);
+    box-shadow: 0 0 20px rgba(212,160,32,0.1);
+  }
+  .tip-emoji { font-size: 24px; }
+  .tip-val {
+    font-family: 'JetBrains Mono',monospace;
+    font-size: 16px; font-weight: 700;
+    color: var(--text);
+  }
+  .tip-btn.selected .tip-val { color: var(--gold); }
+  .tip-label { font-size: 10px; color: var(--text-muted); font-weight: 600; letter-spacing: 0.5px; }
+  .tip-custom-row {
+    display: flex; align-items: center; gap: 4px;
+    margin-bottom: 16px;
+    position: relative;
+  }
+  .tip-dollar {
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono',monospace;
+    font-size: 14px; font-weight: 600;
+  }
+  .tip-custom {
+    flex: 1;
+    padding: 10px 12px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 10px;
+    color: var(--text);
+    font-size: 14px;
+    font-family: 'JetBrains Mono',monospace;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .tip-custom:focus { border-color: var(--gold); }
+  .tip-custom::placeholder { color: var(--text-muted); }
+  .tip-submit {
+    width: 100%;
+    padding: 14px;
+    background: linear-gradient(135deg, var(--gold), #B8860B);
+    color: var(--bg);
+    font-size: 16px; font-weight: 700;
+    border: none; border-radius: 12px;
+    cursor: pointer;
+    font-family: 'DM Sans',sans-serif;
+    transition: transform 0.2s, box-shadow 0.2s;
+    box-shadow: 0 4px 20px rgba(212,160,32,0.2);
+    margin-bottom: 12px;
+    position: relative;
+  }
+  .tip-submit:hover { transform: translateY(-2px); box-shadow: 0 8px 32px rgba(212,160,32,0.3); }
+  .tip-note {
+    font-size: 11px;
+    color: var(--text-muted);
+    position: relative;
+  }
+
+  @media (max-width: 600px) {
+    .tip-amounts { grid-template-columns: repeat(2, 1fr); }
+    .tip-box { padding: 32px 20px; }
+  }
+
+  /* Animations */
+  @keyframes fadeDown { from { opacity:0; transform:translateY(-20px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes fadeUp { from { opacity:0; transform:translateY(40px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
+
+  /* Mobile */
+  @media (max-width: 600px) {
+    .hero { padding: 40px 20px; }
+    .mockup { width: 240px; height: 480px; }
+    .email-form { flex-direction: column; }
+    .email-form button { width: 100%; }
+    .cta-row { flex-direction: column; align-items: center; }
+    .cta-primary, .cta-secondary { width: 100%; justify-content: center; }
+  }
+</style>
+</head>
+<body>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="badge"><span class="dot"></span> Free — No App Store Required</div>
+  <h1>Your golf group's<br><span class="gold">side games, settled.</span></h1>
+  <p class="sub">Skins, Nassau, Wolf, and more — tracked in real time, settled in seconds. No signup. No download. Just tap and play.</p>
+  <div class="cta-row">
+    <a href="#install" class="cta-primary">⛳ Start Playing Free</a>
+    <a href="#features" class="cta-secondary">See Features ↓</a>
+  </div>
+  <div class="mockup-wrap">
+    <div class="mockup">
+      <div class="notch"></div>
+      <div class="mockup-screen">
+        <div class="mock-header">
+          <div class="mock-logo">⛳</div>
+          <div>
+            <div class="mock-title">Golf Bet Engine</div>
+            <div class="mock-sub">Hole 7 · Par 4</div>
+          </div>
+        </div>
+        <div class="mock-money">
+          <div class="mock-money-item"><div class="mock-money-name" style="color:#E8B931">Mike</div><div class="mock-money-val" style="color:#4AEDC4">+$25</div></div>
+          <div class="mock-money-item"><div class="mock-money-name" style="color:#4AEDC4">Dave</div><div class="mock-money-val" style="color:#888">E</div></div>
+          <div class="mock-money-item"><div class="mock-money-name" style="color:#FF6B6B">Jake</div><div class="mock-money-val" style="color:#FF6B6B">-$10</div></div>
+          <div class="mock-money-item"><div class="mock-money-name" style="color:#7C8CF8">Tom</div><div class="mock-money-val" style="color:#FF6B6B">-$15</div></div>
+        </div>
+        <div class="mock-card">
+          <div class="mock-player">
+            <div class="mock-dot" style="background:#E8B931"></div>
+            <span class="mock-name">Mike</span>
+            <span class="mock-score" style="color:#4AEDC4">Birdie</span>
+            <span class="mock-score" style="color:#4AEDC4;font-size:14px">3</span>
+          </div>
+          <div class="mock-btn-row">
+            <div class="mock-btn">1</div><div class="mock-btn">2</div><div class="mock-btn active">3</div><div class="mock-btn">4</div><div class="mock-btn">5</div><div class="mock-btn">6</div><div class="mock-btn">7</div><div class="mock-btn">8</div>
+          </div>
+        </div>
+        <div class="mock-card">
+          <div class="mock-player">
+            <div class="mock-dot" style="background:#4AEDC4"></div>
+            <span class="mock-name">Dave</span>
+            <span class="mock-score" style="color:#F2F0E8">Par</span>
+            <span class="mock-score" style="color:#F2F0E8;font-size:14px">4</span>
+          </div>
+          <div class="mock-btn-row">
+            <div class="mock-btn">1</div><div class="mock-btn">2</div><div class="mock-btn">3</div><div class="mock-btn active" style="background:rgba(242,240,232,0.06);border-color:rgba(242,240,232,0.2);color:#F2F0E8">4</div><div class="mock-btn">5</div><div class="mock-btn">6</div><div class="mock-btn">7</div><div class="mock-btn">8</div>
+          </div>
+        </div>
+        <div class="mock-card">
+          <div class="mock-player">
+            <div class="mock-dot" style="background:#FF6B6B"></div>
+            <span class="mock-name">Jake</span>
+            <span class="mock-score" style="color:#F5A623">Bogey</span>
+            <span class="mock-score" style="color:#F5A623;font-size:14px">5</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- GAMES -->
+<section class="games">
+  <h2>7 games. One app.</h2>
+  <p class="sub">Every side game your group plays, with real-time payouts.</p>
+  <div class="game-pills">
+    <div class="game-pill"><span class="emoji">💰</span> Skins</div>
+    <div class="game-pill"><span class="emoji">🏆</span> Nassau</div>
+    <div class="game-pill"><span class="emoji">🐺</span> Wolf</div>
+    <div class="game-pill"><span class="emoji">🎯</span> Bingo Bango Bongo</div>
+    <div class="game-pill"><span class="emoji">⭐</span> Stableford</div>
+    <div class="game-pill"><span class="emoji">🎰</span> Vegas</div>
+    <div class="game-pill"><span class="emoji">🥇</span> Best Ball</div>
+  </div>
+</section>
+
+<!-- FEATURES -->
+<section class="features" id="features">
+  <h2>Built for the course</h2>
+  <p class="sub">Not the couch. Every detail designed for mid-round use.</p>
+  <div class="feature-grid">
+    <div class="feature-card">
+      <div class="feature-icon" style="background:rgba(74,237,196,0.1)">⚡</div>
+      <h3>One-Tap Scoring</h3>
+      <p>Tap 1–8 to score. No typing, no fiddling. Enter scores for your whole group in seconds.</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon" style="background:rgba(212,160,32,0.1)">💰</div>
+      <h3>Running Money</h3>
+      <p>See who's up and who's down after every hole. No more mental math or disputed totals.</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon" style="background:rgba(124,140,248,0.1)">🔒</div>
+      <h3>Confirm & Lock</h3>
+      <p>Lock in scores hole by hole so nobody "remembers" their bogey as a par three holes later.</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon" style="background:rgba(255,107,107,0.1)">🏖️</div>
+      <h3>Junk Bets</h3>
+      <p>Greenies, Sandies, Barkies — tracked separately with their own payouts.</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon" style="background:rgba(245,166,35,0.1)">🤝</div>
+      <h3>Instant Settle Up</h3>
+      <p>Who owes who and how much. Copy and paste into the group chat. No arguments.</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon" style="background:rgba(199,125,255,0.1)">📱</div>
+      <h3>Works Offline</h3>
+      <p>No cell signal on the back nine? No problem. Works completely offline once loaded.</p>
+    </div>
+  </div>
+</section>
+
+<!-- INSTALL -->
+<section class="install" id="install">
+  <h2>On your phone in 30 seconds</h2>
+  <p class="sub">No app store. No download. No account.</p>
+  <div class="install-steps">
+    <div class="install-step">
+      <div class="step-num">1</div>
+      <div class="step-text">
+        <h3>Visit on your phone</h3>
+        <p>Open <strong style="color:var(--gold)">golfbetengine.com</strong> in Chrome (Android) or Safari (iPhone).</p>
+      </div>
+    </div>
+    <div class="install-step">
+      <div class="step-num">2</div>
+      <div class="step-text">
+        <h3>Add to Home Screen</h3>
+        <p><strong>Android:</strong> Tap the install banner or menu → "Add to Home Screen"<br><strong>iPhone:</strong> Tap the share icon → "Add to Home Screen"</p>
+      </div>
+    </div>
+    <div class="install-step">
+      <div class="step-num">3</div>
+      <div class="step-text">
+        <h3>Tee it up</h3>
+        <p>Opens like a native app. No browser bars. Works offline. Set up your group and play.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- EMAIL -->
+<section class="email-section">
+  <div class="email-box">
+    <h2>Stay in the loop</h2>
+    <p>Get notified about new games, features, and pro tips for winning side bets.</p>
+    <div class="email-form">
+      <input type="email" placeholder="your@email.com" id="emailInput">
+      <button onclick="document.getElementById('emailInput').value?this.textContent='✓ You\'re in!':null">Notify Me</button>
+    </div>
+  </div>
+</section>
+
+<!-- TIP JAR -->
+<section class="tip-section">
+  <div class="tip-box">
+    <div class="tip-glow"></div>
+    <div class="tip-icon">🍺</div>
+    <h2>Buy the dev a beer</h2>
+    <p>Golf Bet Engine is free with no ads — ever. If it saved your group an argument or two, consider tossing a few bucks in the tip jar.</p>
+    <div class="tip-amounts">
+      <button class="tip-btn" data-amount="3" onclick="selectTip(this)">
+        <span class="tip-emoji">☕</span>
+        <span class="tip-val">$3</span>
+        <span class="tip-label">Coffee</span>
+      </button>
+      <button class="tip-btn selected" data-amount="5" onclick="selectTip(this)">
+        <span class="tip-emoji">🍺</span>
+        <span class="tip-val">$5</span>
+        <span class="tip-label">Beer</span>
+      </button>
+      <button class="tip-btn" data-amount="10" onclick="selectTip(this)">
+        <span class="tip-emoji">🥃</span>
+        <span class="tip-val">$10</span>
+        <span class="tip-label">Whiskey</span>
+      </button>
+      <button class="tip-btn" data-amount="25" onclick="selectTip(this)">
+        <span class="tip-emoji">🏌️</span>
+        <span class="tip-val">$25</span>
+        <span class="tip-label">A Round</span>
+      </button>
+    </div>
+    <div class="tip-custom-row">
+      <span class="tip-dollar">$</span>
+      <input type="number" id="tipCustom" class="tip-custom" placeholder="Custom" min="1" onfocus="clearSelected()" oninput="clearSelected()">
+    </div>
+    <button class="tip-submit" onclick="submitTip()">
+      <span id="tipBtnText">Tip $5 →</span>
+    </button>
+    <p class="tip-note">Powered by Stripe · Secure · One-time only</p>
+  </div>
+</section>
+
+<script>
+function selectTip(el) {
+  document.querySelectorAll('.tip-btn').forEach(b => b.classList.remove('selected'));
+  el.classList.add('selected');
+  document.getElementById('tipCustom').value = '';
+  var amt = el.getAttribute('data-amount');
+  document.getElementById('tipBtnText').textContent = 'Tip $' + amt + ' →';
+}
+function clearSelected() {
+  document.querySelectorAll('.tip-btn').forEach(b => b.classList.remove('selected'));
+  var v = document.getElementById('tipCustom').value;
+  if (v) document.getElementById('tipBtnText').textContent = 'Tip $' + v + ' →';
+  else document.getElementById('tipBtnText').textContent = 'Tip →';
+}
+function submitTip() {
+  var sel = document.querySelector('.tip-btn.selected');
+  var custom = document.getElementById('tipCustom').value;
+  var amount = custom ? parseInt(custom) : (sel ? parseInt(sel.getAttribute('data-amount')) : 5);
+  // Replace this URL with your Stripe Payment Link
+  // Create one at: https://dashboard.stripe.com/payment-links/create
+  var stripeLinks = {
+    3: 'https://buy.stripe.com/YOUR_LINK_3',
+    5: 'https://buy.stripe.com/YOUR_LINK_5',
+    10: 'https://buy.stripe.com/YOUR_LINK_10',
+    25: 'https://buy.stripe.com/YOUR_LINK_25'
+  };
+  var url = stripeLinks[amount] || stripeLinks[5];
+  // For demo, show confirmation
+  var btn = document.getElementById('tipBtnText');
+  btn.textContent = '🎉 Thanks! Redirecting...';
+  // In production: window.location.href = url;
+  setTimeout(function() { btn.textContent = 'Tip $' + amount + ' →'; }, 2000);
+}
+</script>
+
+<!-- FOOTER -->
+<footer>
+  <p>⛳ Golf Bet Engine — Built by golfers, for golfers.<br>© 2026. Free forever. No ads.</p>
+</footer>
+
+</body>
+</html>
