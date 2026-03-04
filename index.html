@@ -29,12 +29,12 @@ input[type="number"]{-moz-appearance:textfield}
 const { useState, useMemo, useEffect } = React;
 const GAMES = [
   { id: "skins", n: "Skins", i: "💰", d: "Low score wins. Ties carry.", mn: 2, mx: 8, st: 5, r: "Lowest score wins the skin. Ties carry over." },
-  { id: "nassau", n: "Nassau", i: "🏆", d: "Front 9, Back 9, Overall.", mn: 2, mx: 4, st: 10, r: "Three bets: Front 9, Back 9, Overall 18." },
+  { id: "nassau", n: "Nassau", i: "🏆", d: "Front 9, Back 9, Overall.", mn: 2, mx: 8, st: 10, r: "Three bets: Front 9, Back 9, Overall 18." },
   { id: "wolf", n: "Wolf", i: "🐺", d: "Wolf picks partner.", mn: 4, mx: 4, st: 5, r: "Rotate Wolf. Pick partner or go Lone Wolf 2x." },
   { id: "bbb", n: "Bingo Bango Bongo", i: "🎯", d: "First on, closest, first in.", mn: 2, mx: 8, st: 2, r: "3 points per hole: first on, closest, first holed." },
   { id: "stableford", n: "Stableford", i: "⭐", d: "Points vs par.", mn: 2, mx: 8, st: 5, r: "Dbl+=0, Bogey=1, Par=2, Birdie=3, Eagle=4." },
   { id: "vegas", n: "Vegas", i: "🎰", d: "2v2. 2-digit numbers.", mn: 4, mx: 4, st: 1, r: "Scores form 2-digit # (low first). Diff = points." },
-  { id: "bestball", n: "Best Ball", i: "🥇", d: "2v2. Best net per team.", mn: 4, mx: 4, st: 10, r: "Best net each team per hole." },
+  { id: "bestball", n: "Best Ball", i: "🥇", d: "Team best net per hole.", mn: 3, mx: 8, st: 10, r: "Best net each team per hole." },
 ];
 const JUNKS = [
   { id: "greenie", n: "Greenie", i: "🟢", d: "Closest on par 3" },
@@ -83,8 +83,8 @@ function sndCash() { for(var i=0;i<3;i++) setTimeout(()=>playTone(1200+Math.rand
 function sndConfirm() { playTone(600, 0.08, "sine", 0.08); setTimeout(() => playTone(900, 0.12, "sine", 0.08), 80); }
 function sndForScore(s, p, sound) { if (!sound) return; var d = s - p; if (d <= -2) sndEagle(); else if (d === -1) sndBirdie(); else if (d === 1) sndBogey(); else if (d >= 2) sndDouble(); else sndTap(); }
 function getNet(sc, pi, h, hc, uh) { var v = sc[pi]?.[h]; return v ? (uh ? v - (hc[pi] >= h+1 ? 1 : hc[pi] >= h+19 ? 2 : 0) : v) : null; }
-function calcSkins(sc, pc, hc, st, uh) {
-  var r = []; for (var i = 0; i < pc; i++) r.push({ won: 0, net: 0 });
+function calcSkins(sc, pc, hc, st, uh, pa, doCarry) {
+  var r = []; for (var i = 0; i < pc; i++) r.push({ won: 0, net: 0, holes: [] });
   var carry = 0;
   for (var h = 0; h < 18; h++) {
     var v = []; for (var p = 0; p < pc; p++) v.push(getNet(sc, p, h, hc, uh));
@@ -94,61 +94,72 @@ function calcSkins(sc, pc, hc, st, uh) {
     if (v.filter(x => x === m).length === 1) {
   var w = v.indexOf(m), sw = 1 + carry;
   r[w].won += sw; r[w].net += sw * st * (pc - 1);
+  r[w].holes.push({ h: h, carry: sw, label: pa ? scLabel(sc[w]?.[h], pa[h]) : "" });
   for (var p = 0; p < pc; p++) { if (p !== w) r[p].net -= sw * st; }
   carry = 0;
-    } else carry += 1;
+    } else { if (doCarry !== false) carry += 1; else carry = 0; }
   }
   return r;
 }
 function calcNassau(sc, pc, hc, st, uh) {
-  var r = []; for (var i = 0; i < pc; i++) r.push({ net: 0 });
+  var segNames = ["Front 9", "Back 9", "Overall"];
+  var r = []; for (var i = 0; i < pc; i++) r.push({ net: 0, segs: [] });
   function tot(pi, a, b) { var t = 0; for (var h = a; h < b; h++) { var v = getNet(sc, pi, h, hc, uh); if (v == null) return null; t += v; } return t; }
-  [[0,9],[9,18],[0,18]].forEach(seg => {
+  [[0,9],[9,18],[0,18]].forEach(function(seg, si) {
     var ts = []; for (var i = 0; i < pc; i++) ts.push(tot(i, seg[0], seg[1]));
     var ok = ts.filter(t => t != null); if (ok.length < 2) return;
     var m = Math.min(...ok);
-    if (ts.filter(t => t === m).length === 1) { var w = ts.indexOf(m); r[w].net += st*(pc-1); for (var i=0;i<pc;i++){if(i!==w)r[i].net-=st;} }
+    if (ts.filter(t => t === m).length === 1) { var w = ts.indexOf(m); r[w].net += st*(pc-1); for (var i=0;i<pc;i++){if(i!==w)r[i].net-=st;} for (var i=0;i<pc;i++) r[i].segs.push({ name: segNames[si], won: i === w }); }
   });
   return r;
 }
 function calcWolf(sc, pc, hc, st, uh) {
-  var r=[]; for(var i=0;i<pc;i++)r.push({wh:0,net:0}); if(pc!==4)return r;
+  var r=[]; for(var i=0;i<pc;i++)r.push({wh:0,net:0,wolfHoles:[]}); if(pc!==4)return r;
   for(var h=0;h<18;h++){ var wi=h%4; r[wi].wh++; var wn=getNet(sc,wi,h,hc,uh); if(wn==null)continue;
     var ot=[]; for(var p=0;p<pc;p++){if(p===wi)continue;var v=getNet(sc,p,h,hc,uh);if(v!=null)ot.push(v);} if(!ot.length)continue;
     var best=Math.min(...ot);
-    if(wn<best){r[wi].net+=st*3;for(var p=0;p<pc;p++){if(p!==wi)r[p].net-=st;}}
-    else if(wn>best){r[wi].net-=st*3;for(var p=0;p<pc;p++){if(p!==wi)r[p].net+=st;}}
+    if(wn<best){r[wi].net+=st*3;for(var p=0;p<pc;p++){if(p!==wi)r[p].net-=st;}r[wi].wolfHoles.push({h:h,won:true});}
+    else if(wn>best){r[wi].net-=st*3;for(var p=0;p<pc;p++){if(p!==wi)r[p].net+=st;}r[wi].wolfHoles.push({h:h,won:false});}
+    else{r[wi].wolfHoles.push({h:h,won:null});}
   } return r;
 }
 function calcBBB(sc, pc, hc, st, uh) {
-  var r=[]; for(var i=0;i<pc;i++)r.push({pts:0,net:0});
+  var r=[]; for(var i=0;i<pc;i++)r.push({pts:0,net:0,holeDetail:[]});
   for(var h=0;h<18;h++){ var v=[]; for(var p=0;p<pc;p++)v.push(getNet(sc,p,h,hc,uh));
     var ok=v.filter(x=>x!=null); if(ok.length<2)continue;
     var sorted=[...new Set(ok)].sort((a,b)=>a-b);
-    for(var p=0;p<pc;p++){if(v[p]===sorted[0])r[p].pts+=2;else if(v[p]===sorted[1])r[p].pts+=1;}
+    for(var p=0;p<pc;p++){if(v[p]===sorted[0]){r[p].pts+=2;r[p].holeDetail.push({h:h,pts:2});}else if(v[p]===sorted[1]){r[p].pts+=1;r[p].holeDetail.push({h:h,pts:1});}}
   } var avg=0;for(var i=0;i<pc;i++)avg+=r[i].pts;avg/=pc;
   for(var i=0;i<pc;i++)r[i].net=(r[i].pts-avg)*st; return r;
 }
 function calcStableford(sc, pc, hc, st, uh, pa) {
-  var r=[]; for(var i=0;i<pc;i++)r.push({pts:0,net:0});
+  var r=[]; for(var i=0;i<pc;i++)r.push({pts:0,net:0,holeDetail:[]});
   for(var h=0;h<18;h++){for(var p=0;p<pc;p++){ var n=getNet(sc,p,h,hc,uh);if(n==null)continue;
-    var d=n-pa[h]; r[p].pts+=d<=-3?5:d===-2?4:d===-1?3:d===0?2:d===1?1:0; }}
+    var d=n-pa[h]; var hp=d<=-3?5:d===-2?4:d===-1?3:d===0?2:d===1?1:0; r[p].pts+=hp; if(hp>0)r[p].holeDetail.push({h:h,pts:hp,label:scLabel(sc[p]?.[h],pa[h])}); }}
   var avg=0;for(var i=0;i<pc;i++)avg+=r[i].pts;avg/=pc;
   for(var i=0;i<pc;i++)r[i].net=(r[i].pts-avg)*st; return r;
 }
-function calcVegas(sc, pc, hc, st, uh) {
-  var r=[]; for(var i=0;i<pc;i++)r.push({net:0,tm:i<2?"A":"B"}); if(pc!==4)return r; var tot=0;
-  for(var h=0;h<18;h++){var a0=getNet(sc,0,h,hc,uh),a1=getNet(sc,1,h,hc,uh),b0=getNet(sc,2,h,hc,uh),b1=getNet(sc,3,h,hc,uh);
+function calcVegas(sc, pc, hc, st, uh, tm) {
+  var r=[]; for(var i=0;i<pc;i++)r.push({net:0,tm:tm&&tm[0].includes(i)?"A":"B"}); if(pc!==4)return r;
+  var tA=tm?tm[0]:[0,1], tB=tm?tm[1]:[2,3]; var tot=0;
+  for(var h=0;h<18;h++){var a0=getNet(sc,tA[0],h,hc,uh),a1=getNet(sc,tA[1],h,hc,uh),b0=getNet(sc,tB[0],h,hc,uh),b1=getNet(sc,tB[1],h,hc,uh);
     if(a0==null||a1==null||b0==null||b1==null)continue;
     tot+=(Math.min(a0,a1)*10+Math.max(a0,a1))-(Math.min(b0,b1)*10+Math.max(b0,b1));}
-  r[0].net=-tot*st;r[1].net=-tot*st;r[2].net=tot*st;r[3].net=tot*st; return r;
+  tA.forEach(function(i){r[i].net=-tot*st;}); tB.forEach(function(i){r[i].net=tot*st;}); return r;
 }
-function calcBestBall(sc, pc, hc, st, uh) {
-  var r=[]; for(var i=0;i<pc;i++)r.push({hw:0,net:0,tm:i<2?"A":"B"}); if(pc!==4)return r; var aw=0,bw=0;
-  for(var h=0;h<18;h++){var a0=getNet(sc,0,h,hc,uh),a1=getNet(sc,1,h,hc,uh),b0=getNet(sc,2,h,hc,uh),b1=getNet(sc,3,h,hc,uh);
-    if(a0==null||a1==null||b0==null||b1==null)continue;
-    if(Math.min(a0,a1)<Math.min(b0,b1)){aw++;r[0].hw++;r[1].hw++;}else if(Math.min(b0,b1)<Math.min(a0,a1)){bw++;r[2].hw++;r[3].hw++;}}
-  var d=aw-bw;r[0].net=d*st;r[1].net=d*st;r[2].net=-d*st;r[3].net=-d*st; return r;
+function calcBestBall(sc, pc, hc, st, uh, tm) {
+  var r=[]; for(var i=0;i<pc;i++)r.push({hw:0,net:0,tm:tm&&tm[0].includes(i)?"A":"B",holesWon:[]}); if(pc<3)return r;
+  var tA=tm?tm[0]:[0,1], tB=tm?tm[1]:[2,3]; var aw=0,bw=0;
+  for(var h=0;h<18;h++){
+    var aScores=[],bScores=[];
+    var allOk=true;
+    for(var ti=0;ti<tA.length;ti++){var v=getNet(sc,tA[ti],h,hc,uh);if(v==null){allOk=false;break;}aScores.push(v);}
+    if(!allOk)continue;
+    for(var ti=0;ti<tB.length;ti++){var v=getNet(sc,tB[ti],h,hc,uh);if(v==null){allOk=false;break;}bScores.push(v);}
+    if(!allOk)continue;
+    var bestA=Math.min.apply(null,aScores),bestB=Math.min.apply(null,bScores);
+    if(bestA<bestB){aw++;tA.forEach(function(i){r[i].hw++;r[i].holesWon.push(h);});}else if(bestB<bestA){bw++;tB.forEach(function(i){r[i].hw++;r[i].holesWon.push(h);});}}
+  var d=aw-bw;tA.forEach(function(i){r[i].net=d*st;});tB.forEach(function(i){r[i].net=-d*st;}); return r;
 }
 function calcJunk(jb, pc, st) {
   var ct=[]; for(var i=0;i<pc;i++){var n=0;Object.values(jb).forEach(hb=>{Object.values(hb).forEach(a=>{if(a.indexOf(i)>=0)n++;});});ct.push(n);}
@@ -157,10 +168,11 @@ function calcJunk(jb, pc, st) {
 }
 function GolfBetEngine() {
   const [screen, setScreen] = useState("setup");
-  const [names, setNames] = useState(["","","",""]);
-  const [hcps, setHcps] = useState([0,0,0,0]);
+  const [names, setNames] = useState(["","","","","","","",""]);
+  const [hcps, setHcps] = useState([0,0,0,0,0,0,0,0]);
   const [pc, setPc] = useState(4);
   const [games, setGames] = useState(["skins"]);
+  const [teams, setTeams] = useState([[0,1],[2,3]]);
   const [stakes, setStakes] = useState({});
   const [pars, setPars] = useState([...PRESETS[0].p]);
   const [showPars, setShowPars] = useState(false);
@@ -184,10 +196,14 @@ function GolfBetEngine() {
   const [flash, setFlash] = useState(null);
   const [confetti, setConfetti] = useState(null);
   // GolfGenius integration
-  const [ggCode, setGgCode] = useState("");
+  const [ggCode, setGgCode] = useState("QHP8W8");
   const [ggStatus, setGgStatus] = useState(null); // null | "loading" | "connected" | "error"
   const [ggEvent, setGgEvent] = useState(null); // {name, date, course, par, players:[{name,hcp}]}
   const [ggSync, setGgSync] = useState(false);
+  const [ggSelected, setGgSelected] = useState([]);           // indices into ggEvent.players
+  const [ggRoundIdx, setGgRoundIdx] = useState(0);            // selected round index in ggEvent.rounds
+  const [showRosterPicker, setShowRosterPicker] = useState(false); // show roster in Players card post-import
+  const [ggSyncing, setGgSyncing] = useState(false); // true while pulling scores from GG
   const [courseSearch, setCourseSearch] = useState("");
   const [selCourse, setSelCourse] = useState(null); // live sync toggle
   var T = dark ? DARK : LIGHT;
@@ -205,31 +221,41 @@ function GolfBetEngine() {
     async function save() { try { localStorage.setItem("golf-prefs", JSON.stringify({dark,big,sound})); } catch(e) {} }
     if (true) save();
   }, [dark, big, sound]);
+  useEffect(() => {
+    if (pc >= 3) {
+      var half = Math.ceil(pc / 2);
+      var tA = []; for (var i = 0; i < half; i++) tA.push(i);
+      var tB = []; for (var i = half; i < pc; i++) tB.push(i);
+      setTeams([tA, tB]);
+    }
+  }, [pc]);
   var totalPar = pars.reduce((a,b)=>a+b,0), frontPar = pars.slice(0,9).reduce((a,b)=>a+b,0), backPar = pars.slice(9).reduce((a,b)=>a+b,0);
   function getSt(id) { return stakes[id] || GAMES.find(g => g.id === id).st; }
   var results = useMemo(() => {
     var r = {};
-    if (games.includes("skins")) r.skins = calcSkins(scores,pc,hcps,getSt("skins"),useHcp);
+    if (games.includes("skins")) r.skins = calcSkins(scores,pc,hcps,getSt("skins"),useHcp,pars,skinsCarry);
     if (games.includes("nassau")) r.nassau = calcNassau(scores,pc,hcps,getSt("nassau"),useHcp);
     if (games.includes("wolf")&&pc===4) r.wolf = calcWolf(scores,pc,hcps,getSt("wolf"),useHcp);
     if (games.includes("bbb")) r.bbb = calcBBB(scores,pc,hcps,getSt("bbb"),useHcp);
     if (games.includes("stableford")) r.stableford = calcStableford(scores,pc,hcps,getSt("stableford"),useHcp,pars);
-    if (games.includes("vegas")&&pc===4) r.vegas = calcVegas(scores,pc,hcps,getSt("vegas"),useHcp);
-    if (games.includes("bestball")&&pc===4) r.bestball = calcBestBall(scores,pc,hcps,getSt("bestball"),useHcp);
+    if (games.includes("vegas")&&pc===4) r.vegas = calcVegas(scores,pc,hcps,getSt("vegas"),useHcp,teams);
+    if (games.includes("bestball")&&pc>=3) r.bestball = calcBestBall(scores,pc,hcps,getSt("bestball"),useHcp,teams);
     return r;
-  }, [scores,pc,hcps,games,stakes,useHcp,pars]);
+  }, [scores,pc,hcps,games,stakes,useHcp,pars,teams,skinsCarry]);
   var junkRes = useMemo(() => useJunk ? calcJunk(junkBets,pc,junkStake) : null, [junkBets,pc,junkStake,useJunk]);
   var totals = useMemo(() => { var t=[]; for(var i=0;i<pc;i++){var s=0;Object.values(results).forEach(g=>{if(g[i])s+=g[i].net;});if(junkRes?.[i])s+=junkRes[i].net;t.push(s);}return t; }, [results,pc,junkRes]);
   function startRound() {
     var fn = names.slice(0,pc).map((n,i) => n || "Player "+(i+1));
     setNames(prev => { var x=[...prev]; fn.forEach((n,i)=>{x[i]=n;}); return x; });
     setScores(Array.from({length:pc},()=>Array(18).fill(0)));
+    setGgScoreSource(Array.from({length:pc},()=>Array(18).fill(null)));
     setLocked({}); setJunkBets({}); setUndoStack([]); setHole(0); setTab("score"); setScreen("play");
   }
   function doScore(pi, val) {
     var old = scores[pi]?.[hole] || 0;
     setUndoStack(prev => [...prev.slice(-20), {pi,hole,val:old}]);
     setScores(prev => { var n=prev.map(r=>[...r]); n[pi][hole]=Math.max(0,val); return n; });
+    setGgScoreSource(prev => { var n=prev.map(r=>r?[...r]:Array(18).fill(null)); if(!n[pi])n[pi]=Array(18).fill(null); n[pi][hole]="manual"; return n; });
     if (val > 0) {
   var color = scColorT(val, pars[hole], T);
   setFlash({pi, color, key: Date.now()});
@@ -253,7 +279,7 @@ function GolfBetEngine() {
     if(sound) sndConfirm();
     if(games.includes("skins")){ var v=[]; for(var p=0;p<pc;p++)v.push(getNet(scores,p,hole,hcps,useHcp)); var ok=v.filter(x=>x!=null); if(ok.length===pc){var m=Math.min(...ok);if(v.filter(x=>x===m).length===1){if(sound)sndCash();spawnConfetti();}}}
     setTimeout(()=>{if(hole<17)setHole(hole+1);},confetti?800:200);
-    if (ggSync) ggPushScores();
+    if (ggSync) ggPullScores();
   }
   var allScored = scores.length>0 && names.slice(0,pc).every((_,i)=>scores[i]&&scores[i][hole]>0);
   var CRD = {background:T.cd, border:"1px solid "+T.bd, borderRadius:14, padding:big?"18px":"14px 16px"};
@@ -261,52 +287,113 @@ function GolfBetEngine() {
   var BTN = {background:"none",border:"none",cursor:"pointer",fontFamily:bd};
   var cssAnim = "@keyframes pop{0%{transform:scale(0.85)}50%{transform:scale(1.08)}100%{transform:scale(1)}}@keyframes slideIn{0%{transform:translateY(10px);opacity:0}100%{transform:translateY(0);opacity:1}}@keyframes confetti{0%{transform:translateY(0) rotate(0deg);opacity:1}100%{transform:translateY(120px) rotate(720deg);opacity:0}}@keyframes spin{to{transform:rotate(360deg)}}.pop{animation:pop 0.2s ease}.slideIn{animation:slideIn 0.2s ease}";
   const [showCard, setShowCard] = useState(false);
+  const [expandedPay, setExpandedPay] = useState(null);
+  const [skinsCarry, setSkinsCarry] = useState(true);
+  const [payView, setPayView] = useState("player");
+  const [ggScoreSource, setGgScoreSource] = useState([]);
+  const [ggConflict, setGgConflict] = useState(null);
   function genShareCard() { setShowCard(!showCard); if(sound) sndConfirm(); }
-  // Mock API: Replace with real GG API calls when credentials are available
+  // GolfGenius API lookup via serverless proxy
   function ggLookup() {
     if (!ggCode.trim()) return;
     setGgStatus("loading");
-    setTimeout(() => {
-  var code = ggCode.trim().toUpperCase();
-  if (code.length >= 4) {
-    var mockPars = [4,4,3,5,4,4,3,4,5,4,4,3,5,4,4,3,4,5];
-    setGgEvent({
-    id: code,
-    name: "Saturday Skins — " + code,
-    date: new Date().toLocaleDateString(),
-    course: "Your Course Name",
-    par: 72,
-    pars: mockPars,
-    players: [
-  { name: "Player from GG 1", hcp: 12 },
-  { name: "Player from GG 2", hcp: 8 },
-  { name: "Player from GG 3", hcp: 18 },
-  { name: "Player from GG 4", hcp: 5 },
-    ]
-    });
-    setGgStatus("connected");
-    if (sound) sndConfirm();
-  } else {
-    setGgStatus("error");
-  }
-    }, 1200);
+    var code = ggCode.trim().toLowerCase();
+    fetch("/api/gg/events?ggid=" + encodeURIComponent(code))
+      .then(function(r) { if (!r.ok) throw new Error("not found"); return r.json(); })
+      .then(function(ev) {
+        return Promise.all([
+          fetch("/api/gg/event/" + ev.id + "/roster").then(function(r) { return r.json(); }),
+          fetch("/api/gg/event/" + ev.id + "/courses").then(function(r) { return r.json(); }),
+          fetch("/api/gg/event/" + ev.id + "/rounds").then(function(r) { return r.json(); }),
+        ]).then(function(results) { return { ev: ev, roster: results[0], courses: results[1], rounds: results[2] }; });
+      })
+      .then(function(d) {
+        var course = d.courses.courses && d.courses.courses[0];
+        var tee = course && course.tees && course.tees[0];
+        var parArr = tee ? tee.par : [4,4,3,5,4,4,3,4,5,4,4,3,5,4,4,3,4,5];
+        var hdcpArr = tee ? tee.handicap : null;
+        var teeName = tee ? tee.name : null;
+        var totalPar = parArr.reduce(function(a,b){return a+b;},0);
+        var players = (d.roster.players || []).map(function(p) {
+          var hcp = p.handicap_index ? parseFloat(p.handicap_index) : 0;
+          return { name: p.name, hcp: Math.round(hcp) };
+        });
+        var round = (d.rounds.rounds || []).find(function(r){return r.most_recent;}) || (d.rounds.rounds || [])[0];
+        setGgEvent({
+          id: d.ev.id,
+          ggid: d.ev.ggid,
+          name: d.ev.name,
+          date: d.ev.start_date || "",
+          course: course ? course.name : "Unknown Course",
+          tee: teeName,
+          hdcps: hdcpArr,
+          par: totalPar,
+          pars: parArr,
+          rounds: d.rounds.rounds || [],
+          roundId: round ? round.id : null,
+          players: players
+        });
+        setGgSelected([]);
+        setGgRoundIdx(0);
+        setGgStatus("connected");
+        if (sound) sndConfirm();
+      })
+      .catch(function() {
+        setGgStatus("error");
+      });
   }
   function ggImport() {
-    if (!ggEvent) return;
-    var pl = ggEvent.players;
-    var n = Math.min(pl.length, 4);
+    if (!ggEvent || ggSelected.length < 2) return;
+    var sel = ggSelected.map(function(idx) { return ggEvent.players[idx]; });
+    var n = sel.length;
+    var round = ggEvent.rounds && ggEvent.rounds[ggRoundIdx];
+    var roundId = round ? round.id : ggEvent.roundId;
     setPc(n);
     setNames(prev => {
   var x = [...prev];
-  for (var i = 0; i < n; i++) x[i] = pl[i].name;
+  for (var i = 0; i < n; i++) x[i] = sel[i].name;
+  for (var i = n; i < 8; i++) x[i] = "";
   return x;
     });
     setHcps(prev => {
   var x = [...prev];
-  for (var i = 0; i < n; i++) x[i] = pl[i].hcp;
+  for (var i = 0; i < n; i++) x[i] = sel[i].hcp;
+  for (var i = n; i < 8; i++) x[i] = 0;
   return x;
     });
-    if (ggEvent.pars) setPars([...ggEvent.pars]);
+    if (round) setGgEvent(prev => ({...prev, roundId: roundId}));
+    // Fetch tee-sheet to get per-player tee assignments and course handicaps
+    if (roundId) {
+      fetch("/api/gg/event/" + ggEvent.id + "/round/" + roundId + "/tee-sheet")
+        .then(function(r) { return r.ok ? r.json() : null; })
+        .then(function(data) {
+          if (!data || !data.players) return;
+          // Use first selected player's tee for course pars/hdcps
+          var firstName = sel[0].name.toLowerCase().trim();
+          var match = data.players.find(function(gp) { return gp.name.toLowerCase().trim() === firstName; });
+          if (match) {
+            if (match.par && match.par.length === 18) setPars([...match.par]);
+            if (match.tee) setGgEvent(prev => ({...prev, tee: match.tee}));
+            if (match.handicap && match.handicap.length === 18) setGgEvent(prev => ({...prev, hdcps: [...match.handicap]}));
+          }
+          // Update hcps with course handicap (not handicap index) for each selected player
+          // Only override if course_handicap is a positive number; otherwise keep roster handicap_index
+          setHcps(prev => {
+            var x = [...prev];
+            for (var i = 0; i < n; i++) {
+              var pName = sel[i].name.toLowerCase().trim();
+              var pm = data.players.find(function(gp) { return gp.name.toLowerCase().trim() === pName; });
+              if (pm) {
+                var ch = parseInt(pm.course_handicap);
+                if (ch > 0) x[i] = ch;
+              }
+            }
+            return x;
+          });
+        });
+    } else if (ggEvent.pars) {
+      setPars([...ggEvent.pars]);
+    }
     setGgSync(true);
     if (sound) sndCash();
   }
@@ -315,11 +402,76 @@ function GolfBetEngine() {
     setGgStatus(null);
     setGgCode("");
     setGgSync(false);
+    setGgSelected([]);
+    setGgRoundIdx(0);
+    setShowRosterPicker(false);
   }
-  // Mock score push — replace with real POST to GG scoring endpoint
-  function ggPushScores() {
-    if (!ggSync || !ggEvent) return;
-    if (sound) sndConfirm();
+  // Pull scores from GolfGenius tee sheet into local state
+  function ggPullScores() {
+    if (!ggSync || !ggEvent || !ggEvent.roundId) return;
+    setGgSyncing(true);
+    fetch("/api/gg/event/" + ggEvent.id + "/round/" + ggEvent.roundId + "/tee-sheet")
+      .then(function(r) { if (!r.ok) throw new Error("tee-sheet fetch failed"); return r.json(); })
+      .then(function(data) {
+        var ggPlayers = data.players || [];
+        var conflicts = [];
+        setScores(function(prev) {
+          var next = prev.length ? prev.map(function(a){return a?[...a]:null;}) : [];
+          for (var i = 0; i < pc; i++) {
+            var localName = (names[i] || "").toLowerCase().trim();
+            var match = ggPlayers.find(function(gp) { return gp.name.toLowerCase().trim() === localName; });
+            if (match && match.scores) {
+              if (!next[i]) next[i] = [];
+              for (var h = 0; h < 18; h++) {
+                if (match.scores[h] > 0) {
+                  var existing = next[i][h] || 0;
+                  var src = ggScoreSource[i] && ggScoreSource[i][h];
+                  if (existing > 0 && src === "manual" && existing !== match.scores[h]) {
+                    conflicts.push({pi:i,hole:h,manual:existing,gg:match.scores[h]});
+                  } else {
+                    next[i][h] = match.scores[h];
+                  }
+                }
+              }
+            }
+          }
+          return next;
+        });
+        setGgScoreSource(function(prev) {
+          var next = prev.length ? prev.map(function(a){return a?[...a]:Array(18).fill(null);}) : Array.from({length:pc},function(){return Array(18).fill(null);});
+          for (var i = 0; i < pc; i++) {
+            var localName = (names[i] || "").toLowerCase().trim();
+            var match = ggPlayers.find(function(gp) { return gp.name.toLowerCase().trim() === localName; });
+            if (match && match.scores) {
+              if (!next[i]) next[i] = Array(18).fill(null);
+              for (var h = 0; h < 18; h++) {
+                if (match.scores[h] > 0) {
+                  var src = prev[i] && prev[i][h];
+                  if (!(src === "manual" && conflicts.some(function(c){return c.pi===i&&c.hole===h;}))) {
+                    next[i][h] = "gg";
+                  }
+                }
+              }
+            }
+          }
+          return next;
+        });
+        if (conflicts.length > 0) {
+          setGgConflict(conflicts[0]);
+        }
+        if (sound) sndConfirm();
+        setGgSyncing(false);
+      })
+      .catch(function() { setGgSyncing(false); });
+  }
+  function resolveConflict(useGg) {
+    if (!ggConflict) return;
+    var c = ggConflict;
+    if (useGg) {
+      setScores(function(prev) { var n=prev.map(function(r){return [...r];}); n[c.pi][c.hole]=c.gg; return n; });
+      setGgScoreSource(function(prev) { var n=prev.map(function(r){return r?[...r]:Array(18).fill(null);}); n[c.pi][c.hole]="gg"; return n; });
+    }
+    setGgConflict(null);
   }
   function Toggle({label, on, onToggle, icon}) {
     return (
@@ -456,23 +608,52 @@ function GolfBetEngine() {
     <span style={{fontSize:9*sz,color:T.t3}}>{ggEvent.date}</span>
     </div>
     <div style={{fontSize:10*sz,color:T.t2,marginBottom:8}}>{ggEvent.course} · Par {ggEvent.par}</div>
-    {ggEvent.players.map((p, i) => (
-    <div key={i} style={{display:"flex",alignItems:"center",gap:6,padding:"3px 0"}}>
-    <div style={{width:7,height:7,borderRadius:"50%",background:COL[i]}}/>
-    <span style={{fontSize:11*sz,color:T.tx,flex:1}}>{p.name}</span>
+    {/* Round selector */}
+    {ggEvent.rounds && ggEvent.rounds.length > 1 && (
+    <div style={{marginBottom:10}}>
+    <div style={{fontSize:9*sz,color:T.t3,letterSpacing:1,textTransform:"uppercase",marginBottom:4,fontWeight:600}}>Round</div>
+    <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
+    {ggEvent.rounds.map((rd, ri) => (
+      <button key={ri} onClick={() => setGgRoundIdx(ri)} style={{padding:"5px 10px",borderRadius:6,fontSize:10*sz,fontFamily:bd,fontWeight:ggRoundIdx===ri?700:400,cursor:"pointer",background:ggRoundIdx===ri?T.gl+"20":T.b3,border:"1.5px solid "+(ggRoundIdx===ri?T.gl+"50":T.b2),color:ggRoundIdx===ri?T.gl:T.t3}}>
+      {rd.name || ("Round "+(ri+1))}{rd.date ? " — "+rd.date : ""}
+      </button>
+    ))}
+    </div>
+    </div>
+    )}
+    {/* Selectable roster */}
+    <div style={{fontSize:9*sz,color:T.t3,letterSpacing:1,textTransform:"uppercase",marginBottom:4,fontWeight:600}}>
+    Roster · {ggSelected.length}/8 selected
+    </div>
+    <div style={{maxHeight:220,overflowY:"auto"}}>
+    {ggEvent.players.map((p, i) => {
+    var selIdx = ggSelected.indexOf(i);
+    var isSel = selIdx >= 0;
+    var canSelect = isSel || ggSelected.length < 8;
+    return (
+    <div key={i} onClick={() => {
+      if (ggSync) return;
+      if (isSel) { setGgSelected(prev => prev.filter(x => x !== i)); }
+      else if (canSelect) { setGgSelected(prev => [...prev, i]); }
+    }} style={{display:"flex",alignItems:"center",gap:8,padding:"5px 8px",borderRadius:6,cursor:ggSync?"default":"pointer",marginBottom:2,background:isSel?(COL[selIdx]||T.gl)+"10":T.b3,border:"1px solid "+(isSel?(COL[selIdx]||T.gl)+"30":T.b2),opacity:!canSelect&&!isSel?0.4:1,transition:"all 0.15s"}}>
+    <div style={{width:18,height:18,borderRadius:4,border:"1.5px solid "+(isSel?(COL[selIdx]||T.gl):T.t3+"40"),background:isSel?(COL[selIdx]||T.gl)+"25":"transparent",display:"flex",alignItems:"center",justifyContent:"center",fontSize:10,color:isSel?COL[selIdx]||T.gl:"transparent",flexShrink:0}}>{isSel?"✓":""}</div>
+    {isSel && <div style={{width:8,height:8,borderRadius:"50%",background:COL[selIdx],flexShrink:0}}/>}
+    <span style={{fontSize:11*sz,color:isSel?T.tx:T.t2,flex:1,fontWeight:isSel?600:400}}>{p.name}</span>
     <span style={{fontSize:9*sz,fontFamily:mn,color:T.t3}}>HC {p.hcp}</span>
     </div>
-    ))}
+    );
+    })}
+    </div>
   </div>
   {!ggSync ? (
-    <button onClick={ggImport} style={{width:"100%",padding:10,borderRadius:8,background:"#1B6B3A",border:"none",color:"#fff",fontSize:13*sz,fontWeight:700,cursor:"pointer",fontFamily:bd}}>
-    Import Players & Course →
+    <button onClick={ggImport} disabled={ggSelected.length < 2} style={{width:"100%",padding:10,borderRadius:8,background:ggSelected.length>=2?"#1B6B3A":T.b3,border:"none",color:ggSelected.length>=2?"#fff":T.t3,fontSize:13*sz,fontWeight:700,cursor:ggSelected.length>=2?"pointer":"default",fontFamily:bd,opacity:ggSelected.length<2?0.5:1}}>
+    {ggSelected.length < 2 ? "Select 2–8 Players" : "Import "+ggSelected.length+" Players & Course →"}
     </button>
   ) : (
     <div style={{display:"flex",alignItems:"center",gap:6,padding:"6px 0"}}>
     <div style={{width:8,height:8,borderRadius:"50%",background:T.gl}}/>
     <span style={{fontSize:11*sz,color:T.gl,fontWeight:600}}>Imported</span>
-    <span style={{fontSize:10*sz,color:T.t3,marginLeft:"auto"}}>Scores will sync to GolfGenius</span>
+    <span style={{fontSize:10*sz,color:T.t3,marginLeft:"auto"}}>Scores will sync from GolfGenius</span>
     </div>
   )}
   </div>
@@ -480,41 +661,159 @@ function GolfBetEngine() {
     </div>
     <div style={CRD}>
     <div style={{fontFamily:hd,fontSize:16*sz,fontWeight:600,marginBottom:12}}>Players</div>
+    {!ggSync && (
     <div style={{display:"flex",gap:6,marginBottom:14}}>
-  {[2,3,4].map(n=><button key={n} onClick={()=>setPc(n)} style={{background:pc===n?T.gd+"18":T.b3,border:"1.5px solid "+(pc===n?T.gd+"50":T.b2),borderRadius:8,padding:"8px 14px",color:pc===n?T.gd:T.t3,fontSize:13*sz,fontFamily:bd,cursor:"pointer"}}>{n}</button>)}
+  {[2,3,4,5,6,7,8].map(n=><button key={n} onClick={()=>setPc(n)} style={{background:pc===n?T.gd+"18":T.b3,border:"1.5px solid "+(pc===n?T.gd+"50":T.b2),borderRadius:8,padding:"8px 10px",color:pc===n?T.gd:T.t3,fontSize:13*sz,fontFamily:bd,cursor:"pointer"}}>{n}</button>)}
     </div>
+    )}
     {Array.from({length:pc}).map((_,i)=>(
   <div key={i} style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
   <div style={{width:10,height:10,borderRadius:"50%",background:COL[i]}}/>
   <input placeholder={"Player "+(i+1)} value={names[i]} onChange={e=>{var n=[...names];n[i]=e.target.value;setNames(n);}} style={{flex:1,background:T.inp,border:"1px solid "+T.ib,borderRadius:8,padding:"9px 12px",color:T.tx,fontSize:14*sz,fontFamily:bd,outline:"none"}}/>
   <span style={{fontSize:10*sz,color:T.t3}}>HC</span>
   <input type="number" min="0" max="36" value={hcps[i]} onChange={e=>{var n=[...hcps];n[i]=parseInt(e.target.value)||0;setHcps(n);}} style={{width:40,background:T.inp,border:"1px solid "+T.ib,borderRadius:8,padding:"9px 4px",color:T.gd,fontSize:13*sz,fontFamily:mn,outline:"none",textAlign:"center"}}/>
+  {pc > 2 && (
+  <button onClick={() => {
+    setNames(prev => { var x = [...prev]; x.splice(i, 1); x.push(""); return x; });
+    setHcps(prev => { var x = [...prev]; x.splice(i, 1); x.push(0); return x; });
+    setPc(prev => prev - 1);
+    if (ggSync && ggSelected.length > 0) {
+      setGgSelected(prev => { var x = [...prev]; x.splice(i, 1); return x; });
+    }
+  }} style={{width:24,height:24,borderRadius:6,background:T.dn+"12",border:"1px solid "+T.dn+"25",color:T.dn,fontSize:12,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,padding:0}}>✕</button>
+  )}
   </div>
     ))}
+    {pc < 8 && (
+    <div style={{display:"flex",gap:6,marginTop:4,marginBottom:4}}>
+  <button onClick={() => { setPc(prev => prev + 1); }} style={{flex:1,padding:"7px 0",borderRadius:8,background:T.b3,border:"1px solid "+T.b2,color:T.t2,fontSize:11*sz,cursor:"pointer",fontFamily:bd,fontWeight:600}}>+ Add Player</button>
+  {ggSync && ggEvent && (
+  <button onClick={() => setShowRosterPicker(!showRosterPicker)} style={{flex:1,padding:"7px 0",borderRadius:8,background:showRosterPicker?T.gl+"15":T.b3,border:"1px solid "+(showRosterPicker?T.gl+"30":T.b2),color:showRosterPicker?T.gl:T.t2,fontSize:11*sz,cursor:"pointer",fontFamily:bd,fontWeight:600}}>+ From Roster</button>
+  )}
+    </div>
+    )}
+    {showRosterPicker && ggSync && ggEvent && pc < 8 && (
+    <div style={{marginTop:4,padding:"8px",borderRadius:8,background:T.gl+"05",border:"1px solid "+T.gl+"15"}}>
+  <div style={{fontSize:9*sz,color:T.t3,letterSpacing:1,textTransform:"uppercase",marginBottom:4,fontWeight:600}}>Available Players</div>
+  {ggEvent.players.filter((_, pi) => {
+    var nm = ggEvent.players[pi].name.toLowerCase().trim();
+    return !names.slice(0, pc).some(n => n.toLowerCase().trim() === nm);
+  }).map((p, idx) => {
+    var origIdx = ggEvent.players.indexOf(p);
+    return (
+    <div key={origIdx} onClick={() => {
+      var newPc = pc + 1;
+      setNames(prev => { var x = [...prev]; x[pc] = p.name; return x; });
+      setHcps(prev => { var x = [...prev]; x[pc] = p.hcp; return x; });
+      setPc(newPc);
+      setGgSelected(prev => [...prev, origIdx]);
+      if (newPc >= 8) setShowRosterPicker(false);
+      if (sound) sndTap();
+    }} style={{display:"flex",alignItems:"center",gap:8,padding:"5px 8px",borderRadius:6,cursor:"pointer",marginBottom:2,background:T.b3,border:"1px solid "+T.b2}}>
+    <span style={{fontSize:11*sz,color:T.tx,flex:1}}>{p.name}</span>
+    <span style={{fontSize:9*sz,fontFamily:mn,color:T.t3}}>HC {p.hcp}</span>
+    <span style={{fontSize:12,color:T.gl}}>+</span>
+    </div>
+    );
+  })}
+  {ggEvent.players.filter((_, pi) => {
+    var nm = ggEvent.players[pi].name.toLowerCase().trim();
+    return !names.slice(0, pc).some(n => n.toLowerCase().trim() === nm);
+  }).length === 0 && (
+    <div style={{fontSize:10*sz,color:T.t3,padding:"4px 0"}}>All roster players added</div>
+  )}
+    </div>
+    )}
+    {pc>=3 && (games.includes("bestball")||games.includes("vegas")) && (
+    <div style={{marginTop:10,marginBottom:6,padding:10,borderRadius:10,background:T.b3,border:"1px solid "+T.b2}}>
+    <div style={{fontSize:10*sz,color:T.t3,letterSpacing:2,textTransform:"uppercase",marginBottom:8,fontWeight:700}}>Teams ({teams[0].length}v{teams[1].length})</div>
+    <div style={{display:"flex",gap:8,marginBottom:8}}>
+    {teams.map((tm,ti) => (
+    <div key={ti} style={{flex:1,padding:8,borderRadius:8,background:ti===0?"rgba(74,237,196,0.06)":"rgba(212,160,32,0.06)",border:"1px solid "+(ti===0?"rgba(74,237,196,0.2)":"rgba(212,160,32,0.2)")}}>
+      <div style={{fontSize:8*sz,color:ti===0?T.gl:T.gd,letterSpacing:2,textTransform:"uppercase",marginBottom:4,fontWeight:700}}>Team {ti===0?"A":"B"}</div>
+      {tm.map(pi => (
+      <div key={pi} onClick={() => {
+        setTeams(prev => {
+          var fromTeam = ti, toTeam = ti===0?1:0;
+          if (prev[fromTeam].length <= 1) return prev;
+          var nA = prev[0].filter(x=>x!==pi), nB = prev[1].filter(x=>x!==pi);
+          if (toTeam===0) nA.push(pi); else nB.push(pi);
+          return [nA, nB];
+        });
+      }} style={{display:"flex",alignItems:"center",gap:5,marginBottom:2,cursor:"pointer",padding:"2px 4px",borderRadius:4,background:"transparent"}}>
+        <div style={{width:7,height:7,borderRadius:"50%",background:COL[pi]}}/>
+        <span style={{fontSize:11*sz,fontWeight:600}}>{names[pi]||"Player "+(pi+1)}</span>
+        <span style={{fontSize:8*sz,color:T.t3,marginLeft:"auto"}}>→{ti===0?"B":"A"}</span>
+      </div>
+      ))}
+    </div>
+    ))}
+    </div>
+    {pc===4 && (
+    <div style={{display:"flex",gap:4}}>
+    {[[0,1],[0,2],[0,3]].map(pair => {
+      var tA=pair, tB=[0,1,2,3].filter(x=>!pair.includes(x));
+      var active=JSON.stringify(teams)===JSON.stringify([tA,tB]);
+      var label=(names[tA[0]]||"P"+(tA[0]+1)).split(" ")[0]+" & "+(names[tA[1]]||"P"+(tA[1]+1)).split(" ")[0];
+      return (
+      <button key={pair.join()} onClick={()=>setTeams([tA,tB])} style={{flex:1,padding:"6px 4px",borderRadius:6,background:active?T.gl+"18":T.b3,border:"1.5px solid "+(active?T.gl+"50":T.b2),color:active?T.gl:T.t3,fontSize:10*sz,fontWeight:active?700:500,cursor:"pointer",fontFamily:bd}}>{label}</button>
+      );
+    })}
+    </div>
+    )}
+    </div>
+    )}
     <button onClick={()=>setUseHcp(!useHcp)} style={{...BTN,color:useHcp?T.gl:T.t3,fontSize:12*sz,display:"flex",alignItems:"center",gap:5,marginTop:4}}>
   <span style={{width:16,height:16,borderRadius:3,border:"1.5px solid "+(useHcp?T.gl:"rgba(128,128,128,0.3)"),background:useHcp?T.gl+"20":"transparent",display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:10}}>{useHcp?"✓":""}</span> Handicaps
     </button>
     </div>
     <div style={CRD}>
-    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+    {ggSync && ggEvent ? (
   <div>
+  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+    <div>
+    <div style={{fontFamily:hd,fontSize:16*sz,fontWeight:600}}>Course</div>
+    <div style={{fontSize:10*sz,color:T.gl,marginTop:1}}>{ggEvent.course}{ggEvent.tee ? " · "+ggEvent.tee : ""}</div>
+    </div>
+    <span style={{fontFamily:mn,fontSize:13*sz,color:T.gd,fontWeight:600}}>Par {totalPar}</span>
+  </div>
+  {[0,1].map(half => (
+    <div key={half} style={{marginBottom:half===0?8:0}}>
+    <div style={{fontSize:9*sz,color:T.t3,letterSpacing:2,textTransform:"uppercase",marginBottom:3}}>{half===0?"Front":"Back"} 9 — Par {half===0?frontPar:backPar}</div>
+    <div style={{display:"grid",gridTemplateColumns:"28px repeat(9,1fr)",gap:2,fontSize:9*sz,fontFamily:mn}}>
+    <div style={{color:T.t3,padding:"2px 0"}}>Hole</div>
+    {Array.from({length:9}).map((_,h) => <div key={h} style={{textAlign:"center",color:T.t3,padding:"2px 0"}}>{half*9+h+1}</div>)}
+    <div style={{color:T.t3,padding:"2px 0"}}>Par</div>
+    {Array.from({length:9}).map((_,h) => {var idx=half*9+h;var v=pars[idx];return <div key={h} style={{textAlign:"center",color:v===3?T.gl:v===5?T.gd:T.tx,fontWeight:600,padding:"2px 0"}}>{v}</div>;})}
+    {ggEvent.hdcps && (<>
+    <div style={{color:T.t3,padding:"2px 0"}}>Hdcp</div>
+    {Array.from({length:9}).map((_,h) => <div key={h} style={{textAlign:"center",color:T.t3,padding:"2px 0"}}>{ggEvent.hdcps[half*9+h]}</div>)}
+    </>)}
+    </div>
+    </div>
+  ))}
+  </div>
+    ) : (
+  <div>
+  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+    <div>
     <div style={{fontFamily:hd,fontSize:16*sz,fontWeight:600}}>Course</div>
     {selCourse && <div style={{fontSize:9*sz,color:T.gl,marginTop:1}}>{selCourse.n}</div>}
-  </div>
-  <div style={{display:"flex",alignItems:"center",gap:8}}>
-  <span style={{fontFamily:mn,fontSize:13*sz,color:T.gd,fontWeight:600}}>Par {totalPar}</span>
-  <button onClick={()=>setShowPars(!showPars)} style={{background:T.b3,border:"1px solid "+T.b2,borderRadius:6,padding:"3px 8px",color:T.t2,fontSize:11*sz,cursor:"pointer",fontFamily:bd}}>{showPars?"Done":"Edit"}</button>
-  </div>
     </div>
-    {showPars && (
-  <div>
-  <input
+    <div style={{display:"flex",alignItems:"center",gap:8}}>
+    <span style={{fontFamily:mn,fontSize:13*sz,color:T.gd,fontWeight:600}}>Par {totalPar}</span>
+    <button onClick={()=>setShowPars(!showPars)} style={{background:T.b3,border:"1px solid "+T.b2,borderRadius:6,padding:"3px 8px",color:T.t2,fontSize:11*sz,cursor:"pointer",fontFamily:bd}}>{showPars?"Done":"Edit"}</button>
+    </div>
+  </div>
+  {showPars && (
+    <div>
+    <input
     placeholder="Search courses..."
     value={courseSearch}
     onChange={e => setCourseSearch(e.target.value)}
     style={{width:"100%",background:T.inp,border:"1px solid "+T.ib,borderRadius:8,padding:"8px 12px",color:T.tx,fontSize:12*sz,fontFamily:bd,outline:"none",marginBottom:8}}
-  />
-  {courseSearch.length > 0 && (
+    />
+    {courseSearch.length > 0 && (
     <div style={{maxHeight:140,overflowY:"auto",marginBottom:8,borderRadius:8,border:"1px solid "+T.b2}}>
     {COURSES.filter(c => c.n.toLowerCase().includes(courseSearch.toLowerCase()) || c.c.toLowerCase().includes(courseSearch.toLowerCase())).slice(0,5).map((c, i) => (
       <div key={i} onClick={() => {setPars([...c.p]);setSelCourse(c);setCourseSearch("");setShowPars(false);if(sound)sndConfirm();}} style={{padding:"8px 12px",cursor:"pointer",borderBottom:i<4?"1px solid "+T.b2:"none",background:T.cd,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
@@ -529,8 +828,8 @@ function GolfBetEngine() {
       <div style={{padding:"10px 12px",fontSize:11*sz,color:T.t3,background:T.cd}}>No courses found — use manual edit below</div>
     )}
     </div>
-  )}
-  {!courseSearch && (
+    )}
+    {!courseSearch && (
     <div style={{display:"flex",gap:5,marginBottom:12,flexWrap:"wrap"}}>
     {PRESETS.map(pr => (
     <button key={pr.id} onClick={()=>{setPars([...pr.p]);setSelCourse(null);}} style={{background:JSON.stringify(pars)===JSON.stringify(pr.p)?T.gd+"18":T.b3,border:"1.5px solid "+(JSON.stringify(pars)===JSON.stringify(pr.p)?T.gd+"50":T.b2),borderRadius:6,padding:"5px 10px",color:JSON.stringify(pars)===JSON.stringify(pr.p)?T.gd:T.t3,fontSize:11*sz,cursor:"pointer",fontFamily:bd}}>{pr.n}</button>
@@ -539,8 +838,8 @@ function GolfBetEngine() {
     <button key={"c"+i} onClick={()=>{setPars([...c.p]);setSelCourse(c);if(sound)sndTap();}} style={{background:selCourse===c?T.gl+"18":T.b3,border:"1.5px solid "+(selCourse===c?T.gl+"50":T.b2),borderRadius:6,padding:"5px 10px",color:selCourse===c?T.gl:T.t3,fontSize:11*sz,cursor:"pointer",fontFamily:bd}}>{c.n.split(" ")[0]}</button>
     ))}
     </div>
-  )}
-  {[0,1].map(half => (
+    )}
+    {[0,1].map(half => (
     <div key={half} style={{marginBottom:half===0?10:0}}>
     <div style={{fontSize:9*sz,color:T.t3,letterSpacing:2,textTransform:"uppercase",marginBottom:4}}>{half===0?"Front":"Back"} 9 — Par {half===0?frontPar:backPar}</div>
     <div style={{display:"grid",gridTemplateColumns:"repeat(9,1fr)",gap:3}}>
@@ -556,7 +855,9 @@ function GolfBetEngine() {
     })}
     </div>
     </div>
-  ))}
+    ))}
+    </div>
+  )}
   </div>
     )}
     </div>
@@ -567,7 +868,7 @@ function GolfBetEngine() {
   var dis = pc < g.mn || pc > g.mx;
   return (
   <div key={g.id}>
-    <div onClick={()=>!dis&&setGames(p=>p.includes(g.id)?p.filter(x=>x!==g.id):[...p,g.id])} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:10,cursor:dis?"default":"pointer",background:act?T.gd+"0C":T.b3,border:"1.5px solid "+(act?T.gd+"40":T.b2),opacity:dis?0.3:1,marginBottom:6}}>
+    <div onClick={()=>!dis&&setGames(p=>p.includes(g.id)?p.filter(x=>x!==g.id):[...p,g.id])} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:10,cursor:dis?"default":"pointer",background:act?T.gd+"0C":T.b3,border:"1.5px solid "+(act?T.gd+"40":T.b2),opacity:dis?0.3:1,marginBottom:act&&g.id==="skins"?2:6}}>
     <span style={{fontSize:22}}>{g.i}</span>
     <div style={{flex:1}}>
     <div style={{fontSize:13*sz,fontWeight:600,color:act?T.gd:T.tx}}>{g.n}</div>
@@ -581,6 +882,14 @@ function GolfBetEngine() {
     <input type="number" min="1" value={getSt(g.id)} onClick={e=>e.stopPropagation()} onChange={e=>{e.stopPropagation();setStakes(p=>({...p,[g.id]:parseInt(e.target.value)||1}));}} style={{width:36,background:T.gd+"12",border:"1px solid "+T.gd+"30",borderRadius:5,padding:"4px 2px",color:T.gd,fontSize:12*sz,fontFamily:mn,outline:"none",textAlign:"center"}}/>
     )}
     </div>
+    {act && g.id==="skins" && (
+    <div onClick={e=>{e.stopPropagation();setSkinsCarry(!skinsCarry);}} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"4px 12px 6px",marginBottom:6,cursor:"pointer"}}>
+    <span style={{fontSize:11*sz,color:T.t2}}>Carryover on ties</span>
+    <div style={{width:34,height:18,borderRadius:9,background:skinsCarry?T.gl+"30":T.b2,border:"1px solid "+(skinsCarry?T.gl+"50":T.b2),position:"relative"}}>
+    <div style={{width:13,height:13,borderRadius:7,background:skinsCarry?T.gl:T.t3,position:"absolute",top:1.5,left:skinsCarry?18:2,transition:"left 0.15s"}}/>
+    </div>
+    </div>
+    )}
   </div>
   );
     })}
@@ -630,6 +939,30 @@ function GolfBetEngine() {
     ))}
     </div>
   )}
+  {ggConflict && (
+    <div style={{position:"fixed",top:0,left:0,right:0,bottom:0,background:"rgba(0,0,0,0.7)",zIndex:1000,display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+    <div style={{background:T.cd,borderRadius:14,padding:20,maxWidth:340,width:"100%",border:"1px solid "+T.bd}}>
+      <div style={{fontFamily:hd,fontSize:16*sz,fontWeight:700,color:T.gd,marginBottom:8}}>Score Conflict</div>
+      <div style={{fontSize:12*sz,color:T.t2,marginBottom:12}}>
+        <span style={{fontWeight:600,color:COL[ggConflict.pi]}}>{names[ggConflict.pi]||"Player "+(ggConflict.pi+1)}</span> on Hole {ggConflict.hole+1} has different scores:
+      </div>
+      <div style={{display:"flex",gap:8,marginBottom:16}}>
+        <div style={{flex:1,padding:12,borderRadius:8,background:T.gl+"10",border:"1.5px solid "+T.gl+"30",textAlign:"center"}}>
+          <div style={{fontSize:9*sz,color:T.gl,fontWeight:600,letterSpacing:1,textTransform:"uppercase",marginBottom:4}}>Manual</div>
+          <div style={{fontFamily:mn,fontSize:24*sz,fontWeight:700,color:T.gl}}>{ggConflict.manual}</div>
+        </div>
+        <div style={{flex:1,padding:12,borderRadius:8,background:"#5B9BF510",border:"1.5px solid #5B9BF530",textAlign:"center"}}>
+          <div style={{fontSize:9*sz,color:"#5B9BF5",fontWeight:600,letterSpacing:1,textTransform:"uppercase",marginBottom:4}}>GolfGenius</div>
+          <div style={{fontFamily:mn,fontSize:24*sz,fontWeight:700,color:"#5B9BF5"}}>{ggConflict.gg}</div>
+        </div>
+      </div>
+      <div style={{display:"flex",gap:8}}>
+        <button onClick={()=>resolveConflict(false)} style={{flex:1,padding:10,borderRadius:8,background:T.gl+"15",border:"1px solid "+T.gl+"30",color:T.gl,fontSize:12*sz,fontWeight:600,cursor:"pointer",fontFamily:bd}}>Keep Manual</button>
+        <button onClick={()=>resolveConflict(true)} style={{flex:1,padding:10,borderRadius:8,background:"#5B9BF515",border:"1px solid #5B9BF530",color:"#5B9BF5",fontSize:12*sz,fontWeight:600,cursor:"pointer",fontFamily:bd}}>Use GG</button>
+      </div>
+    </div>
+    </div>
+  )}
   <div style={{padding:"10px 16px",display:"flex",justifyContent:"space-between",alignItems:"center",borderBottom:"1px solid "+T.bd,background:T.hd}}>
     <button onClick={()=>setScreen("setup")} style={{...BTN,color:T.t3,fontSize:12*sz,display:"flex",alignItems:"center",gap:3}}>
     <span style={{fontSize:14}}>‹</span> Setup
@@ -645,10 +978,14 @@ function GolfBetEngine() {
     </div>
     <div style={{display:"flex",gap:2}}>
     {ggSync && (
-  <div style={{display:"flex",alignItems:"center",gap:3,padding:"0 6px",borderRadius:6,background:"#1B6B3A20",border:"1px solid #1B6B3A40",marginRight:2}}>
-  <div style={{width:5,height:5,borderRadius:"50%",background:"#1B6B3A"}}/>
-  <span style={{fontSize:8*sz,color:"#4AEDC4",fontWeight:600,letterSpacing:0.5}}>GG</span>
-  </div>
+  <button onClick={ggPullScores} disabled={ggSyncing} style={{...BTN,display:"flex",alignItems:"center",gap:3,padding:"0 8px",height:28,borderRadius:6,background:ggSyncing?"#1B6B3A30":"#1B6B3A20",border:"1px solid #1B6B3A40",marginRight:2}}>
+  {ggSyncing ? (
+    <div style={{width:10,height:10,border:"1.5px solid #4AEDC4",borderTopColor:"transparent",borderRadius:"50%",animation:"spin 0.8s linear infinite"}}/>
+  ) : (
+    <div style={{width:5,height:5,borderRadius:"50%",background:"#4AEDC4"}}/>
+  )}
+  <span style={{fontSize:8*sz,color:"#4AEDC4",fontWeight:600,letterSpacing:0.5}}>{ggSyncing?"Syncing...":"Sync GG"}</span>
+  </button>
     )}
     <button onClick={()=>setDark(!dark)} style={{...BTN,width:28,height:28,borderRadius:6,background:T.b3,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12}}>{dark?"☀️":"🌙"}</button>
     <button onClick={()=>setSound(!sound)} style={{...BTN,width:28,height:28,borderRadius:6,background:T.b3,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12}}>{sound?"🔊":"🔇"}</button>
@@ -671,9 +1008,9 @@ function GolfBetEngine() {
   {tab==="score" && (
     <div style={{padding:"10px 16px"}}>
     {scores.length>0 && (
-  <div style={{display:"flex",gap:3,marginBottom:10,padding:"6px 8px",borderRadius:8,background:T.gd+"0A",border:"1px solid "+T.gd+"15"}}>
+  <div style={{display:"flex",flexWrap:"wrap",gap:3,marginBottom:10,padding:"6px 8px",borderRadius:8,background:T.gd+"0A",border:"1px solid "+T.gd+"15"}}>
   {names.slice(0,pc).map((name,i) => (
-    <div key={i} style={{flex:1,textAlign:"center"}}>
+    <div key={i} style={{flex:pc>4?"1 1 22%":"1",textAlign:"center",minWidth:0}}>
     <div style={{fontSize:8*sz,color:COL[i],fontWeight:600,overflow:"hidden",whiteSpace:"nowrap",textOverflow:"ellipsis"}}>{name.split(" ")[0]}</div>
     <div style={{fontFamily:mn,fontSize:13*sz,fontWeight:700,color:mc(totals[i],T)}}>{ms(totals[i])}</div>
     </div>
@@ -693,14 +1030,15 @@ function GolfBetEngine() {
   var val = scores[i] ? scores[i][hole] || 0 : 0;
   var isLk = locked[hole];
   var isFlash = flash && flash.pi === i;
+  var holeSrc = ggScoreSource[i] && ggScoreSource[i][hole];
   return (
   <div key={i} className={isFlash?"pop":""} style={{...CRD,marginBottom:8,opacity:isLk?0.5:1,boxShadow:isFlash?"0 0 20px "+flash.color+"40":"none",transition:"box-shadow 0.3s"}}>
     <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:quick?4:0}}>
     <div style={{display:"flex",alignItems:"center",gap:8}}>
     <div style={{width:10,height:10,borderRadius:"50%",background:COL[i]}}/>
     <div>
-    <div style={{fontSize:12*sz,fontWeight:600}}>{name}</div>
-    {val>0 && <span style={{fontSize:9*sz,color:scColorT(val,pars[hole],T),fontWeight:600}}>{scLabel(val,pars[hole])}</span>}
+    <div style={{fontSize:12*sz,fontWeight:600}}>{name}{ggSync && val>0 && holeSrc && <span style={{fontSize:7*sz,marginLeft:4,padding:"1px 4px",borderRadius:3,background:holeSrc==="gg"?"#5B9BF518":"transparent",color:holeSrc==="gg"?"#5B9BF5":T.t3,fontWeight:400}}>{holeSrc==="gg"?"GG":""}</span>}</div>
+    {val>0 && <span style={{fontSize:9*sz,color:holeSrc==="gg"?"#5B9BF5":scColorT(val,pars[hole],T),fontWeight:600}}>{scLabel(val,pars[hole])}</span>}
     </div>
     </div>
     {!quick && (
@@ -772,9 +1110,11 @@ function GolfBetEngine() {
       </div>
       {hs.map(h => {
       var v = scores[i]?.[h];
+      var src = ggScoreSource[i] && ggScoreSource[i][h];
+      var scoreCol = v ? (src==="gg" ? "#5B9BF5" : scColorT(v,pars[h],T)) : (dark?"rgba(255,255,255,0.12)":"rgba(0,0,0,0.1)");
       return (
       <div key={h} onClick={()=>{setHole(h);setTab("score");}} style={{padding:"4px 0",textAlign:"center",cursor:"pointer"}}>
-      <span style={{fontSize:9*sz,fontFamily:mn,fontWeight:600,color:v?scColorT(v,pars[h],T):(dark?"rgba(255,255,255,0.12)":"rgba(0,0,0,0.1)")}}>{v||"·"}</span>
+      <span style={{fontSize:9*sz,fontFamily:mn,fontWeight:600,color:scoreCol}}>{v||"·"}</span>
       </div>
       );
       })}
@@ -848,18 +1188,146 @@ function GolfBetEngine() {
   )}
   {tab==="pay" && (
     <div style={{padding:"12px 16px",display:"flex",flexDirection:"column",gap:10}}>
+    <div style={{display:"flex",borderRadius:8,overflow:"hidden",border:"1px solid "+T.b2,marginBottom:2}}>
+    <button onClick={()=>setPayView("player")} style={{flex:1,padding:"7px 0",...BTN,background:payView==="player"?T.gd+"18":T.b3,color:payView==="player"?T.gd:T.t3,fontSize:11*sz,fontWeight:payView==="player"?700:400,borderRight:"1px solid "+T.b2}}>By Player</button>
+    <button onClick={()=>setPayView("game")} style={{flex:1,padding:"7px 0",...BTN,background:payView==="game"?T.gd+"18":T.b3,color:payView==="game"?T.gd:T.t3,fontSize:11*sz,fontWeight:payView==="game"?700:400}}>By Game</button>
+    </div>
+    {payView==="player" && (
     <div style={{background:"linear-gradient(165deg,"+T.hd+","+T.cd+")",border:"1px solid "+T.bd,borderRadius:14,padding:16}}>
   <div style={{...LBL,letterSpacing:3,marginBottom:10}}>Total Payouts</div>
-  {names.slice(0,pc).map((name,i)=>({name,idx:i,tot:totals[i]})).sort((a,b)=>b.tot-a.tot).map((p,rank) => (
-  <div key={p.idx} className="slideIn" style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:(big?"10px":"8px")+" 12px",borderRadius:8,marginBottom:5,background:p.tot>0?T.gl+"0A":p.tot<0?T.dn+"08":T.b3,border:"1px solid "+(p.tot>0?T.gl+"20":p.tot<0?T.dn+"15":T.b2),animationDelay:rank*80+"ms"}}>
+  {names.slice(0,pc).map((name,i)=>({name,idx:i,tot:totals[i]})).sort((a,b)=>b.tot-a.tot).map((p,rank) => {
+  var isExp = expandedPay === p.idx;
+  return (
+  <div key={p.idx} className="slideIn" style={{borderRadius:8,marginBottom:5,background:p.tot>0?T.gl+"0A":p.tot<0?T.dn+"08":T.b3,border:"1px solid "+(p.tot>0?T.gl+"20":p.tot<0?T.dn+"15":T.b2),animationDelay:rank*80+"ms",overflow:"hidden"}}>
+    <div onClick={()=>setExpandedPay(isExp?null:p.idx)} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:(big?"10px":"8px")+" 12px",cursor:"pointer"}}>
     <div style={{display:"flex",alignItems:"center",gap:8}}>
     <div style={{width:10,height:10,borderRadius:"50%",background:COL[p.idx]}}/>
     <span style={{fontSize:14*sz,fontWeight:600}}>{p.name}</span>
+    <span style={{fontSize:10*sz,color:T.t3,transition:"transform 0.2s",display:"inline-block",transform:isExp?"rotate(180deg)":"rotate(0deg)"}}>▼</span>
     </div>
     <span style={{fontFamily:mn,fontSize:18*sz,fontWeight:700,color:mc(p.tot,T)}}>{p.tot===0?"EVEN":ms(p.tot)}</span>
-  </div>
-  ))}
     </div>
+    {isExp && (
+    <div style={{padding:"0 12px 10px",borderTop:"1px solid "+(T.b2)}}>
+    {Object.entries(results).map(([gid, gRes]) => {
+      var gm = GAMES.find(g=>g.id===gid);
+      var pr = gRes[p.idx]; if (!pr) return null;
+      var net = pr.net;
+      if (net === 0) return null;
+      return (
+      <div key={gid}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"5px 0",fontSize:12*sz}}>
+        <span style={{color:T.t2}}>{gm ? gm.i+" "+gm.n : gid}</span>
+        <span style={{fontFamily:mn,fontWeight:600,color:mc(net,T)}}>{ms(net)}</span>
+      </div>
+      {gid==="skins" && pr.holes && pr.holes.length>0 && (
+        <div style={{paddingLeft:8,paddingBottom:4}}>
+        {pr.holes.map((hl,hi)=><div key={hi} style={{fontSize:10*sz,color:T.t3,lineHeight:1.6}}>{hl.label||"Win"} on #{hl.h+1} ({hl.carry} skin{hl.carry>1?"s":""})</div>)}
+        </div>
+      )}
+      {gid==="nassau" && pr.segs && pr.segs.length>0 && (
+        <div style={{paddingLeft:8,paddingBottom:4}}>
+        {pr.segs.filter(s=>s.won).map((s,si)=><div key={si} style={{fontSize:10*sz,color:T.t3,lineHeight:1.6}}>Won {s.name}</div>)}
+        </div>
+      )}
+      {gid==="wolf" && pr.wolfHoles && pr.wolfHoles.length>0 && (
+        <div style={{paddingLeft:8,paddingBottom:4}}>
+        {pr.wolfHoles.map((wh,wi)=><div key={wi} style={{fontSize:10*sz,color:wh.won?T.gl:wh.won===false?T.dn:T.t3,lineHeight:1.6}}>Wolf on #{wh.h+1} — {wh.won===true?"won":wh.won===false?"lost":"push"}</div>)}
+        </div>
+      )}
+      {gid==="bbb" && pr.holeDetail && pr.holeDetail.length>0 && (
+        <div style={{paddingLeft:8,paddingBottom:4}}>
+        {pr.holeDetail.map((hd2,hi)=><div key={hi} style={{fontSize:10*sz,color:T.t3,lineHeight:1.6}}>{hd2.pts} pt{hd2.pts>1?"s":""} on #{hd2.h+1}</div>)}
+        </div>
+      )}
+      {gid==="stableford" && pr.holeDetail && pr.holeDetail.length>0 && (
+        <div style={{paddingLeft:8,paddingBottom:4}}>
+        {pr.holeDetail.map((hd2,hi)=><div key={hi} style={{fontSize:10*sz,color:T.t3,lineHeight:1.6}}>{hd2.pts} pt{hd2.pts>1?"s":""} on #{hd2.h+1}{hd2.label?" ("+hd2.label+")":""}</div>)}
+        </div>
+      )}
+      {gid==="bestball" && pr.holesWon && pr.holesWon.length>0 && (
+        <div style={{paddingLeft:8,paddingBottom:4}}>
+        <div style={{fontSize:10*sz,color:T.t3,lineHeight:1.6}}>Team won #{pr.holesWon.map(h=>h+1).join(", #")}</div>
+        </div>
+      )}
+      </div>
+      );
+    })}
+    {junkRes && junkRes[p.idx] && junkRes[p.idx].net !== 0 && (
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"5px 0",fontSize:12*sz}}>
+        <span style={{color:T.t2}}>🃏 Junk</span>
+        <span style={{fontFamily:mn,fontWeight:600,color:mc(junkRes[p.idx].net,T)}}>{ms(junkRes[p.idx].net)}</span>
+      </div>
+    )}
+    {Object.entries(results).filter(([,gRes])=>gRes[p.idx]&&gRes[p.idx].net!==0).length===0 && (!junkRes||!junkRes[p.idx]||junkRes[p.idx].net===0) && (
+      <div style={{padding:"5px 0",fontSize:11*sz,color:T.t3}}>No game results yet</div>
+    )}
+    </div>
+    )}
+  </div>
+  );
+  })}
+    </div>
+    )}
+    {payView==="game" && (
+    <div style={{display:"flex",flexDirection:"column",gap:10}}>
+    {Object.entries(results).map(([gid, gRes]) => {
+      var gm = GAMES.find(g=>g.id===gid);
+      return (
+      <div key={gid} className="slideIn" style={{background:T.cd,border:"1px solid "+T.bd,borderRadius:14,padding:16}}>
+      <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10}}>
+        <span style={{fontSize:20}}>{gm?gm.i:""}</span>
+        <div style={{fontFamily:hd,fontSize:15*sz,fontWeight:700}}>{gm?gm.n:gid}</div>
+      </div>
+      {names.slice(0,pc).map((name,i)=>({name,idx:i,pr:gRes[i]})).filter(x=>x.pr).sort((a,b)=>(b.pr.net||0)-(a.pr.net||0)).map(x => (
+        <div key={x.idx} style={{marginBottom:6,padding:"6px 8px",borderRadius:6,background:T.b3,border:"1px solid "+T.b2}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:2}}>
+          <div style={{display:"flex",alignItems:"center",gap:6}}>
+          <div style={{width:8,height:8,borderRadius:"50%",background:COL[x.idx]}}/>
+          <span style={{fontSize:12*sz,fontWeight:600}}>{x.name}</span>
+          </div>
+          <span style={{fontFamily:mn,fontSize:14*sz,fontWeight:700,color:mc(x.pr.net||0,T)}}>{ms(x.pr.net||0)}</span>
+        </div>
+        {gid==="skins" && x.pr.holes && x.pr.holes.length>0 && (
+          <div style={{paddingLeft:14}}>
+          {x.pr.holes.map((hl,hi)=><div key={hi} style={{fontSize:10*sz,color:T.t3,lineHeight:1.6}}>{hl.label||"Win"} on #{hl.h+1} ({hl.carry} skin{hl.carry>1?"s":""})</div>)}
+          </div>
+        )}
+        {gid==="nassau" && x.pr.segs && x.pr.segs.filter(s=>s.won).length>0 && (
+          <div style={{paddingLeft:14}}>
+          {x.pr.segs.filter(s=>s.won).map((s,si)=><div key={si} style={{fontSize:10*sz,color:T.t3,lineHeight:1.6}}>Won {s.name}</div>)}
+          </div>
+        )}
+        {gid==="wolf" && x.pr.wolfHoles && x.pr.wolfHoles.length>0 && (
+          <div style={{paddingLeft:14}}>
+          {x.pr.wolfHoles.map((wh,wi)=><div key={wi} style={{fontSize:10*sz,color:wh.won?T.gl:wh.won===false?T.dn:T.t3,lineHeight:1.6}}>Wolf on #{wh.h+1} — {wh.won===true?"won":wh.won===false?"lost":"push"}</div>)}
+          </div>
+        )}
+        {gid==="bbb" && x.pr.holeDetail && x.pr.holeDetail.length>0 && (
+          <div style={{paddingLeft:14}}>
+          {x.pr.holeDetail.map((hd2,hi)=><div key={hi} style={{fontSize:10*sz,color:T.t3,lineHeight:1.6}}>{hd2.pts} pt{hd2.pts>1?"s":""} on #{hd2.h+1}</div>)}
+          </div>
+        )}
+        {gid==="stableford" && x.pr.holeDetail && x.pr.holeDetail.length>0 && (
+          <div style={{paddingLeft:14}}>
+          {x.pr.holeDetail.map((hd2,hi)=><div key={hi} style={{fontSize:10*sz,color:T.t3,lineHeight:1.6}}>{hd2.pts} pt{hd2.pts>1?"s":""} on #{hd2.h+1}{hd2.label?" ("+hd2.label+")":""}</div>)}
+          </div>
+        )}
+        {gid==="bestball" && x.pr.holesWon && x.pr.holesWon.length>0 && (
+          <div style={{paddingLeft:14}}>
+          <div style={{fontSize:10*sz,color:T.t3,lineHeight:1.6}}>Team won #{x.pr.holesWon.map(h=>h+1).join(", #")}</div>
+          </div>
+        )}
+        </div>
+      ))}
+      </div>
+      );
+    })}
+    {Object.keys(results).length===0 && (
+      <div style={{...CRD,textAlign:"center",padding:20}}><span style={{fontSize:12*sz,color:T.t3}}>No game results yet</span></div>
+    )}
+    </div>
+    )}
     <div style={{background:T.gd+"08",border:"1px solid "+T.gd+"18",borderRadius:14,padding:16}}>
   <div style={{...LBL,letterSpacing:3,marginBottom:8}}>Settle Up</div>
   <div style={{fontSize:12*sz,color:T.t2,lineHeight:1.6}}>
